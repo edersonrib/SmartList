@@ -74,6 +74,7 @@ export interface ShoppingListItem extends BaseSyncEntity {
   shopping_list_id: string;
   product_id: string | null;
   name: string;
+  brand?: string;
   quantity: number;
   unit: MeasurementUnit;
   unit_price: number;
@@ -144,6 +145,7 @@ export interface ProductPriceHistory {
   product_id: string;
   user_id: string | null;
   product_name_snapshot: string;
+  brand_snapshot?: string;
   store_name: string;
   unit_price: number;
   currency: CurrencyCode;

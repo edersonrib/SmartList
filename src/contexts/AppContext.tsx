@@ -1,14 +1,19 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import type { Session, User } from '@supabase/supabase-js';
-import { DEFAULT_CURRENCY, DEFAULT_PREFERENCES_ID } from '@/config/constants';
+import { DEFAULT_CURRENCY } from '@/config/constants';
 import { isSupabaseConfigured } from '@/config/env';
 import { authService } from '@/services/auth/authService';
 import { db } from '@/services/database/schema';
 import { ensureDatabaseSeeded } from '@/services/database/seed';
-import { preferencesRepo } from '@/services/database/repositories';
-import { runSyncCycle, retryFailedSyncItems, type SyncCycleResult } from '@/services/sync/syncEngine';
+import { getOrCreateUserPreferences, preferencesRepo } from '@/services/database/repositories';
+import {
+  getLastSyncedMetaKey,
+  retryFailedSyncItems,
+  runSyncCycle,
+  type SyncCycleResult,
+} from '@/services/sync/syncEngine';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { useSyncQueueCounts } from '@/hooks/useDatabase';
 import type { CurrencyCode, NavRoute, ThemePreference, UserPreferences } from '@/types';
 
 export interface ToastMessage {
@@ -41,7 +46,9 @@ interface AppContextValue {
   failedSyncCount: number;
   triggerSync: () => Promise<SyncCycleResult | null>;
   retryFailedSync: () => Promise<void>;
-  updatePreferences: (patch: Partial<Pick<UserPreferences, 'currency' | 'theme' | 'default_store'>>) => Promise<void>;
+  updatePreferences: (
+    patch: Partial<Pick<UserPreferences, 'currency' | 'theme' | 'default_store'>>,
+  ) => Promise<void>;
   toasts: ToastMessage[];
   notify: (text: string, type?: ToastMessage['type']) => void;
   dismissToast: (id: string) => void;
@@ -52,7 +59,6 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isOnline = useOnlineStatus();
   const isSupabaseReady = isSupabaseConfigured();
-  const queueCounts = useSyncQueueCounts();
 
   const [ready, setReady] = useState(false);
   const [route, setRoute] = useState<NavRoute>('dashboard');
@@ -64,6 +70,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const user = session?.user ?? null;
+  const userId = user?.id ?? null;
+  const isGuestMode = !user;
+
+  const previousUserIdRef = useRef<string | null | undefined>(undefined);
+
+  // Scoped queue counts without circular import on useDatabase.ts
+  const queueCounts =
+    useLiveQuery(async () => {
+      if (!userId) return { pending: 0, failed: 0, total: 0 };
+      const items = await db.sync_queue.where('user_id').equals(userId).toArray();
+      let pending = 0;
+      let failed = 0;
+      for (const item of items) {
+        if (item.status === 'failed' && item.attempts >= item.max_attempts) {
+          failed += 1;
+        } else {
+          pending += 1;
+        }
+      }
+      return { pending, failed, total: pending + failed };
+    }, [userId]) ?? { pending: 0, failed: 0, total: 0 };
 
   const notify = useCallback((text: string, type: ToastMessage['type'] = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -92,15 +121,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (async () => {
       try {
         await ensureDatabaseSeeded();
-        const prefs = await db.user_preferences.get(DEFAULT_PREFERENCES_ID);
-        if (active && prefs) {
-          setPreferences(prefs);
-          applyThemeClass(prefs.theme);
-        }
-        const metaSync = await db.app_meta.get('last_synced_at');
-        if (active && metaSync?.value) {
-          setLastSyncedAt(metaSync.value);
-        }
         const existingSession = await authService.getSession();
         if (active) {
           setSession(existingSession);
@@ -118,11 +138,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       active = false;
       unsubscribe();
     };
-  }, [applyThemeClass]);
+  }, []);
 
-  const user = session?.user ?? null;
-  const userId = user?.id ?? null;
-  const isGuestMode = !user;
+  // Strictly isolate preferences, selections, and sync metadata on active user change
+  useEffect(() => {
+    if (!ready) return;
+
+    let active = true;
+    const userChanged =
+      previousUserIdRef.current !== undefined && previousUserIdRef.current !== userId;
+    previousUserIdRef.current = userId;
+
+    if (userChanged) {
+      setSelectedListId(null);
+      setSelectedProductId(null);
+      setLastSyncError(null);
+    }
+
+    (async () => {
+      const scopedPrefs = await getOrCreateUserPreferences(userId);
+      if (!active) return;
+      setPreferences(scopedPrefs);
+      applyThemeClass(scopedPrefs.theme);
+
+      if (userId) {
+        const metaSync = await db.app_meta.get(getLastSyncedMetaKey(userId));
+        if (active) {
+          setLastSyncedAt(metaSync?.value ?? null);
+        }
+      } else {
+        setLastSyncedAt(null);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [ready, userId, applyThemeClass]);
 
   const triggerSync = useCallback(async (): Promise<SyncCycleResult | null> => {
     if (!isSupabaseReady || !userId || !isOnline) return null;
@@ -163,7 +215,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updatePreferences = useCallback(
     async (patch: Partial<Pick<UserPreferences, 'currency' | 'theme' | 'default_store'>>) => {
-      const updated = await preferencesRepo.update(DEFAULT_PREFERENCES_ID, patch, userId);
+      const activePrefs = preferences && (preferences.user_id ?? null) === userId
+        ? preferences
+        : await getOrCreateUserPreferences(userId);
+      const updated = await preferencesRepo.update(activePrefs.id, patch, userId);
       setPreferences(updated);
       if (patch.theme) {
         applyThemeClass(patch.theme);
@@ -172,7 +227,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void triggerSync();
       }
     },
-    [applyThemeClass, isOnline, isSupabaseReady, triggerSync, userId],
+    [applyThemeClass, isOnline, isSupabaseReady, preferences, triggerSync, userId],
   );
 
   const value = useMemo<AppContextValue>(

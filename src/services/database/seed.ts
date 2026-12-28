@@ -71,8 +71,12 @@ export async function ensureDatabaseSeeded(): Promise<void> {
  * Clearly labeled as user-entered historical examples (NOT live supermarket prices).
  */
 export async function loadSampleShoppingData(userId: string | null): Promise<boolean> {
-  const flag = await db.app_meta.get('sample_data_loaded');
-  const existingLists = await db.shopping_lists.filter((l) => !l.deleted_at).count();
+  const scopeKey = userId ?? 'guest';
+  const metaKey = `sample_data_loaded_${scopeKey}`;
+  const flag = await db.app_meta.get(metaKey);
+  const existingLists = await db.shopping_lists
+    .filter((l) => !l.deleted_at && (l.user_id ?? null) === (userId ?? null))
+    .count();
   if (flag?.value === 'true' && existingLists > 0) {
     return false;
   }
@@ -245,6 +249,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
         product_id: product.id,
         user_id: userId,
         product_name_snapshot: product.name,
+        brand_snapshot: product.brand,
         store_name: h.store,
         unit_price: h.price,
         currency: 'EUR',
@@ -305,6 +310,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       product_id: productMap.get('azeite')!.id,
       user_id: userId,
       name: 'Azeite Virgem Extra',
+      brand: 'Gallo',
       quantity: 1,
       unit: 'un',
       unit_price: 8.49,
@@ -326,6 +332,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       product_id: productMap.get('leite')!.id,
       user_id: userId,
       name: 'Leite Meio-Gordo',
+      brand: 'Mimosa',
       quantity: 6,
       unit: 'L',
       unit_price: 0.85,
@@ -347,6 +354,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       product_id: productMap.get('peito_frango')!.id,
       user_id: userId,
       name: 'Peito de Frango',
+      brand: 'Fresco',
       quantity: 1.5,
       unit: 'kg',
       unit_price: 5.99,
@@ -368,6 +376,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       product_id: productMap.get('cafe')!.id,
       user_id: userId,
       name: 'Café Torrado Moído',
+      brand: 'Delta',
       quantity: 2,
       unit: 'un',
       unit_price: 3.99,
@@ -389,6 +398,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       product_id: productMap.get('banana')!.id,
       user_id: userId,
       name: 'Banana Madeira',
+      brand: 'Nacional',
       quantity: 1.2,
       unit: 'kg',
       unit_price: 2.09,
@@ -431,6 +441,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       product_id: productMap.get('arroz')!.id,
       user_id: userId,
       name: 'Arroz Agulha',
+      brand: 'Cigala',
       quantity: 3,
       unit: 'kg',
       unit_price: 1.49,
@@ -452,6 +463,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       product_id: productMap.get('ovos')!.id,
       user_id: userId,
       name: 'Ovos Solo Classe M',
+      brand: 'Quinta',
       quantity: 2,
       unit: 'dz',
       unit_price: 2.19,
@@ -596,7 +608,7 @@ export async function loadSampleShoppingData(userId: string | null): Promise<boo
       await db.favorites.bulkPut(favorites);
       await db.shopping_history.bulkPut(history);
       await db.app_meta.put({
-        key: 'sample_data_loaded',
+        key: metaKey,
         value: 'true',
         updated_at: nowISO(),
       });

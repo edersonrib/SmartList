@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { MEASUREMENT_UNITS, PORTUGUESE_SUPERMARKETS } from '@/config/constants';
+import { CURRENCIES, MEASUREMENT_UNITS, PORTUGUESE_SUPERMARKETS } from '@/config/constants';
 import { useApp } from '@/contexts/AppContext';
 import { useCategories, useProducts } from '@/hooks/useDatabase';
 import { priceHistoryService } from '@/services/database/priceHistoryService';
 import { toDateInputValue } from '@/utils/format';
 import { Modal } from '@/components/common/Modal';
-import type { MeasurementUnit } from '@/types';
+import type { CurrencyCode, MeasurementUnit } from '@/types';
 
 interface RecordPriceModalProps {
   open: boolean;
@@ -26,6 +26,7 @@ export const RecordPriceModal: React.FC<RecordPriceModalProps> = ({
   const [brand, setBrand] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
+  const [obsCurrency, setObsCurrency] = useState<CurrencyCode>(currency);
   const [quantity, setQuantity] = useState('1');
   const [measurementUnit, setMeasurementUnit] = useState<MeasurementUnit>('un');
   const [packageSize, setPackageSize] = useState('');
@@ -40,6 +41,7 @@ export const RecordPriceModal: React.FC<RecordPriceModalProps> = ({
     if (!open) return;
     setProductName(defaultProductName);
     setUnitPrice('');
+    setObsCurrency(currency);
     setQuantity('1');
     setPurchaseDate(toDateInputValue());
     setIsPromotional(false);
@@ -58,7 +60,7 @@ export const RecordPriceModal: React.FC<RecordPriceModalProps> = ({
       setBrand('');
       setPackageSize('');
     }
-  }, [open, defaultProductName, products, categories]);
+  }, [open, defaultProductName, products, categories, currency]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +78,7 @@ export const RecordPriceModal: React.FC<RecordPriceModalProps> = ({
         categoryId: categoryId || null,
         storeName,
         unitPrice: priceNum,
-        currency,
+        currency: obsCurrency,
         quantity: qtyNum,
         measurementUnit,
         packageSize: pkgSizeNum,
@@ -142,10 +144,10 @@ export const RecordPriceModal: React.FC<RecordPriceModalProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div>
             <label className="block text-sm font-medium mb-1.5" htmlFor="obs-price">
-              Preço (€)
+              Preço
             </label>
             <input
               id="obs-price"
@@ -157,6 +159,23 @@ export const RecordPriceModal: React.FC<RecordPriceModalProps> = ({
               placeholder="0,00"
               className="w-full px-3 py-2.5 rounded-xl bg-[#F7F9F8] dark:bg-[#1A2621] border border-[#D4DDD8] dark:border-[#283B33] text-sm tabular-nums"
             />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1.5" htmlFor="obs-currency">
+              Moeda
+            </label>
+            <select
+              id="obs-currency"
+              value={obsCurrency}
+              onChange={(e) => setObsCurrency(e.target.value as CurrencyCode)}
+              className="w-full px-3 py-2.5 rounded-xl bg-[#F7F9F8] dark:bg-[#1A2621] border border-[#D4DDD8] dark:border-[#283B33] text-sm"
+            >
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} ({c.symbol})
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="block text-sm font-medium mb-1.5" htmlFor="obs-qty">

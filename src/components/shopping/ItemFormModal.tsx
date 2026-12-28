@@ -30,6 +30,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
   const products = useProducts();
 
   const [name, setName] = useState('');
+  const [brand, setBrand] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [unit, setUnit] = useState<MeasurementUnit>('un');
   const [unitPrice, setUnitPrice] = useState('');
@@ -46,6 +47,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
     if (!open) return;
     if (editingItem) {
       setName(editingItem.name);
+      setBrand(editingItem.brand ?? '');
       setQuantity(String(editingItem.quantity));
       setUnit(editingItem.unit);
       setUnitPrice(editingItem.unit_price > 0 ? String(editingItem.unit_price) : '');
@@ -66,6 +68,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       setNotes(editingItem.notes);
     } else {
       setName('');
+      setBrand('');
       setQuantity('1');
       setUnit('un');
       setUnitPrice('');
@@ -104,6 +107,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
           editingItem.id,
           {
             name: name.trim(),
+            brand: brand.trim(),
             quantity: parsedQty > 0 ? parsedQty : 1,
             unit,
             unit_price: parsedPrice >= 0 ? parsedPrice : 0,
@@ -122,6 +126,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
           userId,
           shoppingListId,
           name: name.trim(),
+          brand: brand.trim(),
           quantity: parsedQty > 0 ? parsedQty : 1,
           unit,
           unitPrice: parsedPrice >= 0 ? parsedPrice : 0,
@@ -151,26 +156,42 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       maxWidthClass="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium mb-1.5" htmlFor="item-name">
-            Nome do produto
-          </label>
-          <input
-            id="item-name"
-            type="text"
-            list="smart-list-products"
-            required
-            maxLength={140}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Ex.: Azeite Virgem Extra"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9F8] dark:bg-[#1A2621] border border-[#D4DDD8] dark:border-[#283B33] text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
-          />
-          <datalist id="smart-list-products">
-            {products.map((p) => (
-              <option key={p.id} value={p.name} />
-            ))}
-          </datalist>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="sm:col-span-2">
+            <label className="block text-sm font-medium mb-1.5" htmlFor="item-name">
+              Nome do produto
+            </label>
+            <input
+              id="item-name"
+              type="text"
+              list="smart-list-products"
+              required
+              maxLength={140}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ex.: Azeite Virgem Extra"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9F8] dark:bg-[#1A2621] border border-[#D4DDD8] dark:border-[#283B33] text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+            />
+            <datalist id="smart-list-products">
+              {products.map((p) => (
+                <option key={p.id} value={p.name} />
+              ))}
+            </datalist>
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1.5" htmlFor="item-brand">
+              Marca (opcional)
+            </label>
+            <input
+              id="item-brand"
+              type="text"
+              maxLength={80}
+              value={brand}
+              onChange={(e) => setBrand(e.target.value)}
+              placeholder="Ex.: Gallo"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F9F8] dark:bg-[#1A2621] border border-[#D4DDD8] dark:border-[#283B33] text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-3">

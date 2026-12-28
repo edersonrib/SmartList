@@ -53,17 +53,26 @@ export const PriceHistoryPage: React.FC = () => {
     );
   }, [activeSummary, allObservations, dateRange]);
 
+  const productBrandById = useMemo(
+    () => new Map(summaries.map((s) => [s.product.id, s.product.brand])),
+    [summaries],
+  );
+
   const comparisonGroups = useMemo(
-    () => buildSupermarketComparisonGroups(activeObservations),
-    [activeObservations],
+    () => buildSupermarketComparisonGroups(activeObservations, { productBrandById }),
+    [activeObservations, productBrandById],
   );
 
   const primaryGroup = comparisonGroups[0] ?? null;
-  const chartAvg = useMemo(() => {
-    const target = primaryGroup?.observations ?? activeObservations;
-    if (target.length === 0) return 0;
-    return target.reduce((s, o) => s + o.unit_price, 0) / target.length;
+  const chartObservations = useMemo(() => {
+    const base = primaryGroup?.observations ?? activeObservations;
+    return base.filter((o) => Number.isFinite(o.unit_price) && o.unit_price > 0);
   }, [primaryGroup, activeObservations]);
+  const chartCurrency = primaryGroup?.currency ?? activeSummary?.currency ?? currency;
+  const chartAvg = useMemo(() => {
+    if (chartObservations.length === 0) return 0;
+    return chartObservations.reduce((s, o) => s + o.unit_price, 0) / chartObservations.length;
+  }, [chartObservations]);
 
   return (
     <div className="space-y-6 animate-enter">
@@ -153,8 +162,10 @@ export const PriceHistoryPage: React.FC = () => {
                         <div className="min-w-0">
                           <p className="text-sm font-medium truncate text-[#14201B] dark:text-[#EDF3F0]">
                             {s.product.name}
+                            {s.isProductArchived ? ' (arquivado)' : ''}
                           </p>
                           <p className="text-xs text-[#5E7068] dark:text-[#91A69C] truncate">
+                            {s.product.brand ? `${s.product.brand} · ` : ''}
                             {s.lowestStore} mín. · {s.observationCount} reg.
                           </p>
                         </div>
@@ -180,6 +191,11 @@ export const PriceHistoryPage: React.FC = () => {
                       <div>
                         <h3 className="text-lg font-bold text-[#14201B] dark:text-[#EDF3F0]">
                           {activeSummary.product.name}
+                          {activeSummary.isProductArchived && (
+                            <span className="ml-2 text-xs font-normal text-[#697A72] dark:text-[#8DA298]">
+                              Produto arquivado (histórico preservado)
+                            </span>
+                          )}
                         </h3>
                         <p className="mt-0.5 text-xs text-[#586A62] dark:text-[#98ADA3]">
                           {activeSummary.product.brand ? `${activeSummary.product.brand} · ` : ''}
@@ -188,7 +204,7 @@ export const PriceHistoryPage: React.FC = () => {
                             ? ` (${activeSummary.product.package_size} ${activeSummary.product.package_unit})`
                             : ''}
                           {' · '}
-                          {activeSummary.observationCount} observações
+                          {activeSummary.observationCount} observações ({activeSummary.comparableObservationCount} comparáveis)
                         </p>
                       </div>
 
@@ -260,21 +276,34 @@ export const PriceHistoryPage: React.FC = () => {
                       </div>
                     </div>
 
+                    {activeSummary.hasIncomparableObservations &&
+                      activeSummary.incomparableReasons.length > 0 && (
+                        <div className="p-3.5 rounded-xl bg-[#F5F8F6] dark:bg-[#192520] text-xs text-[#50615A] dark:text-[#A3B8AE] space-y-1">
+                          <p className="font-medium text-[#14201B] dark:text-[#EDF3F0]">
+                            Nota de comparabilidade
+                          </p>
+                          {activeSummary.incomparableReasons.map((reason) => (
+                            <p key={reason}>{reason}</p>
+                          ))}
+                        </div>
+                      )}
+
                     {/* Interactive Line Chart */}
                     <PriceEvolutionChart
-                      observations={primaryGroup?.observations ?? activeObservations}
-                      currency={activeSummary.currency || currency}
+                      observations={chartObservations}
+                      currency={chartCurrency}
                       averagePrice={chartAvg}
                     />
                   </div>
 
-                  {/* Supermarket comparisons strictly grouped by equivalent units & package sizes */}
+                  {/* Supermarket comparisons strictly grouped by product, brand, currency, unit & package size */}
                   {comparisonGroups.map((group) => (
                     <SupermarketCompareTable
                       key={group.key}
                       rows={group.rows}
-                      currency={activeSummary.currency || currency}
+                      currency={group.currency}
                       groupLabel={group.label}
+                      excludedZeroCount={group.excludedZeroCount}
                     />
                   ))}
 

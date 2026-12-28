@@ -1,5 +1,5 @@
 import { generateUUID, nowISO } from '@/utils/uuid';
-import { normalizeStoreName } from '@/utils/normalize';
+import { normalizeCurrencyCode, normalizeStoreName } from '@/utils/normalize';
 import { calculateLineTotal } from '@/utils/priceCalculations';
 import {
   sanitizeNonNegativeNumber,
@@ -9,9 +9,11 @@ import {
 } from '@/utils/validation';
 import { db } from './schema';
 import {
+  assertOwnership,
   enqueueSyncOperation,
   findOrCreateProduct,
   historyRepo,
+  isOwnedByUser,
   shoppingListRepo,
 } from './repositories';
 import type {
@@ -23,12 +25,12 @@ import type {
 /**
  * Append-only Product Price History service.
  * Guarantees historical observations are NEVER overwritten or deleted during normal app use,
- * and uses deterministic idempotency keys to avoid duplicate observations on retries or reopened lists.
+ * strictly scoped to the active user, and deduplicated via deterministic idempotency keys.
  */
 export const priceHistoryService = {
   /**
    * Completes a shopping list and records immutable price observations ONLY for
-   * confirmed purchased items with a positive unit price.
+   * confirmed purchased items belonging to the active user with a positive unit price.
    */
   async completePurchaseAndRecordPrices(params: {
     shoppingListId: string;
@@ -45,11 +47,12 @@ export const priceHistoryService = {
     if (!list || list.deleted_at) {
       throw new Error('Lista de compras não encontrada.');
     }
+    assertOwnership(list.user_id, params.userId, 'lista');
 
     const items = await db.shopping_list_items
       .where('shopping_list_id')
       .equals(params.shoppingListId)
-      .filter((i) => !i.deleted_at && i.is_purchased)
+      .filter((i) => !i.deleted_at && i.is_purchased && isOwnedByUser(i.user_id, params.userId))
       .toArray();
 
     const completedAt = params.purchaseDate
@@ -76,15 +79,23 @@ export const priceHistoryService = {
         .first();
 
       if (existingObs) {
+        // Verify ownership if an observation with that key already exists
+        assertOwnership(existingObs.user_id, params.userId, 'registo de preço');
         observationsSkippedDuplicate += 1;
         continue;
       }
 
+      // Strictly prevent cross-user product references
+      const linkedProduct = item.product_id ? await db.products.get(item.product_id) : null;
+      const validOwnProduct =
+        linkedProduct && isOwnedByUser(linkedProduct.user_id, params.userId) ? linkedProduct : null;
+
       const product =
-        (item.product_id ? await db.products.get(item.product_id) : null) ??
+        validOwnProduct ??
         (await findOrCreateProduct({
           userId: params.userId,
           name: item.name,
+          brand: item.brand ?? '',
           categoryId: item.category_id,
           defaultUnit: item.unit,
           packageSize: item.package_size,
@@ -101,9 +112,10 @@ export const priceHistoryService = {
         product_id: product.id,
         user_id: params.userId,
         product_name_snapshot: item.name,
+        brand_snapshot: item.brand ?? product.brand,
         store_name: itemStore,
         unit_price: item.unit_price,
-        currency: list.currency,
+        currency: normalizeCurrencyCode(list.currency),
         quantity: item.quantity,
         measurement_unit: item.unit,
         package_size: item.package_size,
@@ -146,7 +158,7 @@ export const priceHistoryService = {
       storeName: fallbackStore,
       itemsCount: items.length,
       totalAmount: Math.round(totalAmount * 100) / 100,
-      currency: list.currency,
+      currency: normalizeCurrencyCode(list.currency),
       completedAt,
     });
 
@@ -160,7 +172,7 @@ export const priceHistoryService = {
 
   /**
    * Appends a manual historical price observation directly from the "Histórico de Preços" page.
-   * Never overwrites existing observations.
+   * Never overwrites existing observations and enforces strict ownership of referenced products.
    */
   async recordManualObservation(input: {
     userId: string | null;
@@ -190,6 +202,7 @@ export const priceHistoryService = {
     const qty = sanitizePositiveNumber(input.quantity ?? 1, 1, 9999);
     const pkgSize = sanitizeNullablePositiveNumber(input.packageSize ?? null);
     const pkgUnit = pkgSize ? input.packageUnit ?? null : null;
+    const cleanBrand = sanitizeText(input.brand ?? '', 80);
     const storeName = normalizeStoreName(sanitizeText(input.storeName, 80));
     const purchaseDate = input.purchaseDate
       ? new Date(input.purchaseDate).toISOString()
@@ -198,7 +211,7 @@ export const priceHistoryService = {
     const product = await findOrCreateProduct({
       userId: input.userId,
       name: cleanName,
-      brand: input.brand,
+      brand: cleanBrand,
       categoryId: input.categoryId ?? null,
       defaultUnit: input.measurementUnit,
       packageSize: pkgSize,
@@ -211,9 +224,10 @@ export const priceHistoryService = {
       product_id: product.id,
       user_id: input.userId,
       product_name_snapshot: cleanName,
+      brand_snapshot: cleanBrand,
       store_name: storeName,
       unit_price: Math.round(price * 1000) / 1000,
-      currency: input.currency || 'EUR',
+      currency: normalizeCurrencyCode(input.currency),
       quantity: qty,
       measurement_unit: input.measurementUnit,
       package_size: pkgSize,

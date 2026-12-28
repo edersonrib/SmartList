@@ -310,6 +310,7 @@ export const ShoppingListDetail: React.FC<ShoppingListDetailProps> = ({ list, on
                     )}
                   </div>
                   <p className="mt-0.5 text-xs text-[#5E7068] dark:text-[#91A69C] truncate">
+                    {item.brand ? `${item.brand} · ` : ''}
                     {formatNumber(item.quantity, 3)} {item.unit} × {formatCurrency(item.unit_price, list.currency)}
                     {item.package_size && item.package_unit
                       ? ` (${item.package_size} ${item.package_unit})`

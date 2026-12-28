@@ -1,114 +1,195 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useApp } from '@/contexts/AppContext';
 import { db } from '@/services/database/schema';
+import { isOwnedByUser } from '@/services/database/repositories';
 import { buildProductPriceSummary } from '@/utils/priceCalculations';
-import type { ProductPriceSummary } from '@/types';
+import { normalizeProductName } from '@/utils/normalize';
+import type { Product, ProductPriceHistory, ProductPriceSummary } from '@/types';
 
+/**
+ * Returns global system categories plus custom categories strictly owned by the active user.
+ */
 export function useCategories() {
+  const { userId } = useApp();
   return (
     useLiveQuery(
       () =>
         db.categories
-          .filter((c) => !c.deleted_at)
+          .filter((c) => !c.deleted_at && (c.is_system || isOwnedByUser(c.user_id, userId)))
           .sortBy('name'),
-      [],
+      [userId],
     ) ?? []
   );
 }
 
+/**
+ * Returns non-deleted shopping lists strictly owned by the active user.
+ */
 export function useShoppingLists() {
+  const { userId } = useApp();
   return (
     useLiveQuery(
       () =>
         db.shopping_lists
-          .filter((l) => !l.deleted_at)
-          .reverse()
-          .sortBy('updated_at')
-          .then((arr) => arr.reverse()),
-      [],
+          .filter((l) => !l.deleted_at && isOwnedByUser(l.user_id, userId))
+          .toArray()
+          .then((arr) =>
+            arr.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
+          ),
+      [userId],
     ) ?? []
   );
 }
 
+/**
+ * Returns all non-deleted shopping list items belonging to active lists owned by the active user.
+ */
 export function useAllShoppingListItems() {
+  const { userId } = useApp();
   return (
-    useLiveQuery(
-      () => db.shopping_list_items.filter((i) => !i.deleted_at).toArray(),
-      [],
-    ) ?? []
+    useLiveQuery(async () => {
+      const lists = await db.shopping_lists
+        .filter((l) => !l.deleted_at && isOwnedByUser(l.user_id, userId))
+        .toArray();
+      const allowedListIds = new Set(lists.map((l) => l.id));
+      if (allowedListIds.size === 0) return [];
+      return db.shopping_list_items
+        .filter(
+          (i) =>
+            !i.deleted_at &&
+            isOwnedByUser(i.user_id, userId) &&
+            allowedListIds.has(i.shopping_list_id),
+        )
+        .toArray();
+    }, [userId]) ?? []
   );
 }
 
+/**
+ * Returns non-deleted items for a specific list only if the parent list exists,
+ * is not deleted, and belongs strictly to the active user.
+ */
 export function useListItems(shoppingListId: string | null) {
+  const { userId } = useApp();
   return (
-    useLiveQuery(
-      () => {
-        if (!shoppingListId) return [];
-        return db.shopping_list_items
-          .where('shopping_list_id')
-          .equals(shoppingListId)
-          .filter((i) => !i.deleted_at)
-          .toArray();
-      },
-      [shoppingListId],
-    ) ?? []
+    useLiveQuery(async () => {
+      if (!shoppingListId) return [];
+      const parentList = await db.shopping_lists.get(shoppingListId);
+      if (!parentList || parentList.deleted_at || !isOwnedByUser(parentList.user_id, userId)) {
+        return [];
+      }
+      return db.shopping_list_items
+        .where('shopping_list_id')
+        .equals(shoppingListId)
+        .filter((i) => !i.deleted_at && isOwnedByUser(i.user_id, userId))
+        .toArray();
+    }, [shoppingListId, userId]) ?? []
   );
 }
 
+/**
+ * Returns non-deleted favorites strictly owned by the active user.
+ */
 export function useFavorites() {
+  const { userId } = useApp();
   return (
     useLiveQuery(
       () =>
         db.favorites
-          .filter((f) => !f.deleted_at)
+          .filter((f) => !f.deleted_at && isOwnedByUser(f.user_id, userId))
           .sortBy('product_name'),
-      [],
+      [userId],
     ) ?? []
   );
 }
 
+/**
+ * Returns shopping history records strictly owned by the active user.
+ */
 export function useShoppingHistory() {
+  const { userId } = useApp();
   return (
     useLiveQuery(
       () =>
         db.shopping_history
-          .orderBy('completed_at')
-          .reverse()
-          .toArray(),
-      [],
+          .filter((h) => isOwnedByUser(h.user_id, userId))
+          .toArray()
+          .then((arr) =>
+            arr.sort(
+              (a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime(),
+            ),
+          ),
+      [userId],
     ) ?? []
   );
 }
 
+/**
+ * Returns non-deleted products strictly owned by the active user.
+ */
 export function useProducts() {
+  const { userId } = useApp();
   return (
     useLiveQuery(
       () =>
         db.products
-          .filter((p) => !p.deleted_at)
+          .filter((p) => !p.deleted_at && isOwnedByUser(p.user_id, userId))
           .sortBy('name'),
-      [],
+      [userId],
     ) ?? []
   );
 }
 
+/**
+ * Returns all products (including soft-deleted ones) owned by the active user
+ * solely for resolving historical price metadata.
+ */
+function useAllOwnedProductsIncludingArchived() {
+  const { userId } = useApp();
+  return (
+    useLiveQuery(
+      () => db.products.filter((p) => isOwnedByUser(p.user_id, userId)).toArray(),
+      [userId],
+    ) ?? []
+  );
+}
+
+/**
+ * Returns append-only price observations strictly owned by the active user.
+ */
 export function usePriceObservations() {
+  const { userId } = useApp();
   return (
     useLiveQuery(
       () =>
         db.product_price_history
-          .orderBy('purchase_date')
-          .reverse()
-          .toArray(),
-      [],
+          .filter((obs) => isOwnedByUser(obs.user_id, userId))
+          .toArray()
+          .then((arr) =>
+            arr.sort(
+              (a, b) => new Date(b.purchase_date).getTime() - new Date(a.purchase_date).getTime(),
+            ),
+          ),
+      [userId],
     ) ?? []
   );
 }
 
+/**
+ * Builds price summaries scoped strictly to the active user.
+ * Soft-deleted/archived products remain visible if they have historical observations
+ * so deleting a product never hides past price records.
+ */
 export function useProductPriceSummaries(): ProductPriceSummary[] {
-  const products = useProducts();
+  const allProducts = useAllOwnedProductsIncludingArchived();
   const observations = usePriceObservations();
 
-  const obsByProduct = new Map<string, typeof observations>();
+  const productById = new Map<string, Product>();
+  for (const product of allProducts) {
+    productById.set(product.id, product);
+  }
+
+  const obsByProduct = new Map<string, ProductPriceHistory[]>();
   for (const obs of observations) {
     const arr = obsByProduct.get(obs.product_id) ?? [];
     arr.push(obs);
@@ -116,9 +197,32 @@ export function useProductPriceSummaries(): ProductPriceSummary[] {
   }
 
   const summaries: ProductPriceSummary[] = [];
-  for (const product of products) {
-    const list = obsByProduct.get(product.id) ?? [];
-    const summary = buildProductPriceSummary(product, list);
+
+  for (const [productId, list] of obsByProduct.entries()) {
+    if (list.length === 0) continue;
+
+    const existing = productById.get(productId);
+    const latest = list[0];
+    const archivedFallback: Product = existing ?? {
+      id: productId,
+      user_id: latest.user_id,
+      name: latest.product_name_snapshot || 'Produto arquivado',
+      normalized_name: normalizeProductName(latest.product_name_snapshot || 'produto arquivado'),
+      brand: latest.brand_snapshot ?? '',
+      category_id: null,
+      default_unit: latest.measurement_unit,
+      package_size: latest.package_size,
+      package_unit: latest.package_unit,
+      created_at: latest.created_at,
+      updated_at: latest.created_at,
+      deleted_at: latest.created_at,
+      sync_status: latest.sync_status,
+    };
+
+    const isArchived = !existing || Boolean(existing.deleted_at);
+    const summary = buildProductPriceSummary(archivedFallback, list, {
+      isProductArchived: isArchived,
+    });
     if (summary) summaries.push(summary);
   }
 
@@ -129,10 +233,20 @@ export function useProductPriceSummaries(): ProductPriceSummary[] {
   });
 }
 
-export function useSyncQueueCounts() {
+/**
+ * Returns sync queue counts strictly scoped to a specific authenticated user.
+ * Guest mode (`userId === null`) always reports zero pending/failed cloud operations.
+ */
+export function useSyncQueueCounts(explicitUserId?: string | null) {
+  const { userId: contextUserId } = useApp();
+  const targetUserId = explicitUserId === undefined ? contextUserId : explicitUserId;
+
   return (
     useLiveQuery(async () => {
-      const items = await db.sync_queue.toArray();
+      if (!targetUserId) {
+        return { pending: 0, failed: 0, total: 0 };
+      }
+      const items = await db.sync_queue.where('user_id').equals(targetUserId).toArray();
       let pending = 0;
       let failed = 0;
       for (const item of items) {
@@ -143,6 +257,6 @@ export function useSyncQueueCounts() {
         }
       }
       return { pending, failed, total: pending + failed };
-    }, []) ?? { pending: 0, failed: 0, total: 0 }
+    }, [targetUserId]) ?? { pending: 0, failed: 0, total: 0 }
   );
 }

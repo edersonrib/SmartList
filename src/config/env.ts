@@ -1,7 +1,10 @@
+const metaEnv = (import.meta as { env?: Record<string, string | boolean | undefined> }).env ?? {};
+
 export const APP_ENV = {
-  supabaseUrl: (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '',
-  supabaseAnonKey: (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '',
-  isDev: Boolean(import.meta.env.DEV),
+  supabaseUrl: typeof metaEnv.VITE_SUPABASE_URL === 'string' ? metaEnv.VITE_SUPABASE_URL.trim() : '',
+  supabaseAnonKey:
+    typeof metaEnv.VITE_SUPABASE_ANON_KEY === 'string' ? metaEnv.VITE_SUPABASE_ANON_KEY.trim() : '',
+  isDev: Boolean(metaEnv.DEV),
 } as const;
 
 export function isSupabaseConfigured(): boolean {

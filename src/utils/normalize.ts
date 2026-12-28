@@ -1,4 +1,4 @@
-import type { MeasurementUnit, NormalizedPrice } from '@/types';
+import type { CurrencyCode, MeasurementUnit, NormalizedPrice } from '@/types';
 
 /**
  * Strips diacritics, collapses whitespace, and lowercases for deterministic
@@ -14,39 +14,70 @@ export function normalizeProductName(name: string): string {
     .trim();
 }
 
+/**
+ * Normalizes brand name deterministically so empty/whitespace brands match each other
+ * while distinct brands ("Gallo" vs "Oliveira da Serra") never collide.
+ */
+export function normalizeBrandName(brand: string | null | undefined): string {
+  if (!brand) return '';
+  return brand
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function normalizeStoreName(store: string): string {
   const cleaned = store.trim().replace(/\s+/g, ' ');
   return cleaned || 'Não especificado';
 }
 
+export function normalizeCurrencyCode(currency: string | null | undefined): CurrencyCode {
+  if (currency === 'USD' || currency === 'GBP' || currency === 'BRL' || currency === 'EUR') {
+    return currency;
+  }
+  return 'EUR';
+}
+
 /**
- * Builds a strict comparability key so price comparisons only group equivalent
- * products with matching measurement unit and package size.
+ * Builds a strict comparability key so price comparisons ONLY group observations
+ * sharing the exact same currency, brand identity, measurement unit, and package dimensions.
  */
 export function buildComparableKey(
   unit: MeasurementUnit,
   packageSize: number | null,
   packageUnit: MeasurementUnit | null,
+  currency: CurrencyCode = 'EUR',
+  brand = '',
+  productId = '',
 ): string {
-  if (packageSize && packageSize > 0 && packageUnit) {
-    return `${unit}::${packageSize}::${packageUnit}`;
-  }
-  return `${unit}::single`;
+  const normBrand = normalizeBrandName(brand) || 'sem-marca';
+  const normCurrency = normalizeCurrencyCode(currency);
+  const pkgPart =
+    packageSize && packageSize > 0 && packageUnit
+      ? `${packageSize}::${packageUnit}`
+      : 'single';
+  const prodPart = productId ? `${productId}::` : '';
+  return `${prodPart}${normCurrency}::${normBrand}::${unit}::${pkgPart}`;
 }
 
 export function formatComparableLabel(
   unit: MeasurementUnit,
   packageSize: number | null,
   packageUnit: MeasurementUnit | null,
+  currency: CurrencyCode = 'EUR',
+  brand = '',
 ): string {
-  if (packageSize && packageSize > 0 && packageUnit) {
-    return `${packageSize} ${packageUnit} (${unit})`;
-  }
-  return unit;
+  const sizePart =
+    packageSize && packageSize > 0 && packageUnit ? `${packageSize} ${packageUnit} (${unit})` : unit;
+  const brandPart = brand.trim() ? `${brand.trim()} · ` : '';
+  return `${brandPart}${sizePart} · ${currency}`;
 }
 
 /**
- * Normalizes unit price to €/kg or €/L when package weight/volume is provided
+ * Normalizes unit price to {symbol}/kg or {symbol}/L when package weight/volume is provided
  * or the unit itself is mass/volume. Returns null if not safely convertible.
  */
 export function computeNormalizedPrice(
@@ -58,7 +89,7 @@ export function computeNormalizedPrice(
 ): NormalizedPrice | null {
   if (!Number.isFinite(unitPrice) || unitPrice <= 0) return null;
 
-  // Prefer explicit package size when unit is container-based (un, pack, cx)
+  // Prefer explicit package size when unit is container-based (un, pack, cx, dz)
   if (packageSize && packageSize > 0 && packageUnit) {
     if (packageUnit === 'kg') {
       return {

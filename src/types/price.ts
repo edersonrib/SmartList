@@ -10,7 +10,11 @@ export interface NormalizedPrice {
 
 export interface ProductPriceSummary {
   product: Product;
+  isProductArchived: boolean;
   observationCount: number;
+  comparableObservationCount: number;
+  hasIncomparableObservations: boolean;
+  incomparableReasons: string[];
   latestObservation: ProductPriceHistory | null;
   previousObservation: ProductPriceHistory | null;
   currentPrice: number;
@@ -30,6 +34,7 @@ export interface ProductPriceSummary {
 
 export interface SupermarketComparisonRow {
   storeName: string;
+  currency: CurrencyCode;
   latestPrice: number;
   averagePrice: number;
   lowestPrice: number;
@@ -51,9 +56,13 @@ export interface DateRangeOption {
 export interface ComparisonGroup {
   key: string;
   label: string;
+  productId: string;
+  brand: string;
+  currency: CurrencyCode;
   unit: MeasurementUnit;
   packageSize: number | null;
   packageUnit: MeasurementUnit | null;
   rows: SupermarketComparisonRow[];
   observations: ProductPriceHistory[];
+  excludedZeroCount: number;
 }

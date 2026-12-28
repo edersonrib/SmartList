@@ -12,6 +12,8 @@ import {
   computeNormalizedPrice,
   formatComparableLabel,
   getCurrencySymbol,
+  normalizeBrandName,
+  normalizeCurrencyCode,
   normalizeStoreName,
 } from './normalize';
 
@@ -24,10 +26,26 @@ export function calculateLineTotal(quantity: number, unitPrice: number): number 
 export function calculatePriceVariation(
   currentPrice: number,
   previousPrice: number | null | undefined,
+  options?: { currentCurrency?: CurrencyCode; previousCurrency?: CurrencyCode },
 ): { absoluteDiff: number | null; percentageDiff: number | null; trend: PriceTrend } {
-  if (previousPrice === null || previousPrice === undefined || !Number.isFinite(previousPrice)) {
+  // Never compute variation across different currencies without an explicit FX rate
+  if (
+    options?.currentCurrency &&
+    options?.previousCurrency &&
+    options.currentCurrency !== options.previousCurrency
+  ) {
     return { absoluteDiff: null, percentageDiff: null, trend: 'initial' };
   }
+
+  if (
+    previousPrice === null ||
+    previousPrice === undefined ||
+    !Number.isFinite(previousPrice) ||
+    !Number.isFinite(currentPrice)
+  ) {
+    return { absoluteDiff: null, percentageDiff: null, trend: 'initial' };
+  }
+
   const absoluteDiff = Math.round((currentPrice - previousPrice) * 1000) / 1000;
 
   if (previousPrice <= 0) {
@@ -70,39 +88,101 @@ export function sortObservationsAscending(
   });
 }
 
+function getObservationBrand(obs: ProductPriceHistory, fallbackBrand = ''): string {
+  return obs.brand_snapshot !== undefined ? obs.brand_snapshot : fallbackBrand;
+}
+
+/**
+ * Explains in plain Portuguese why two observations in a product's history cannot be directly compared.
+ */
+export function detectIncomparabilityReasons(
+  observations: ProductPriceHistory[],
+  fallbackBrand = '',
+): string[] {
+  const reasons: string[] = [];
+  const currencies = new Set(observations.map((o) => normalizeCurrencyCode(o.currency)));
+  if (currencies.size > 1) {
+    reasons.push(
+      `Moedas diferentes (${Array.from(currencies).join(', ')}) não são comparadas diretamente sem taxa de câmbio explícita.`,
+    );
+  }
+
+  const brands = new Set(observations.map((o) => normalizeBrandName(getObservationBrand(o, fallbackBrand))));
+  if (brands.size > 1) {
+    reasons.push('Registos de marcas diferentes são mantidos em grupos de comparação separados.');
+  }
+
+  const formats = new Set(
+    observations.map(
+      (o) =>
+        `${o.measurement_unit}:${o.package_size && o.package_size > 0 && o.package_unit ? `${o.package_size}${o.package_unit}` : 'single'}`,
+    ),
+  );
+  if (formats.size > 1) {
+    reasons.push(
+      'Unidades ou tamanhos de embalagem diferentes são separados para evitar comparações enganosas entre lojas.',
+    );
+  }
+
+  const hasInvalid = observations.some((o) => !Number.isFinite(o.unit_price) || o.unit_price <= 0);
+  if (hasInvalid) {
+    reasons.push('Preços iguais a zero ou inválidos são excluídos dos rankings de mínimo, máximo e média.');
+  }
+
+  return reasons;
+}
+
 /**
  * Computes full price summary for a product.
- * Strictly compares the latest observation against the most recent comparable observation
- * (same unit and package size) when available.
+ * Strictly compares observations matching product ID, brand, currency, measurement unit, and package size.
+ * Zero/invalid unit prices are excluded from price statistics while raw observation count is preserved.
  */
 export function buildProductPriceSummary(
   product: Product,
   rawObservations: ProductPriceHistory[],
+  options?: { isProductArchived?: boolean },
 ): ProductPriceSummary | null {
   if (rawObservations.length === 0) return null;
 
   const sorted = sortObservationsDescending(rawObservations);
-  const latest = sorted[0];
+  const validSorted = sorted.filter((o) => Number.isFinite(o.unit_price) && o.unit_price > 0);
+  const latest = validSorted[0] ?? sorted[0];
+  const latestCurrency = normalizeCurrencyCode(latest.currency);
+  const latestBrand = getObservationBrand(latest, product.brand);
+
   const latestKey = buildComparableKey(
     latest.measurement_unit,
     latest.package_size,
     latest.package_unit,
+    latestCurrency,
+    latestBrand,
+    product.id,
   );
 
-  // Filter comparable subset so package/unit changes don't distort price variations
-  const comparable = sorted.filter(
+  // Strictly match product, currency, brand, unit, and package dimensions
+  const comparable = validSorted.filter(
     (obs) =>
-      buildComparableKey(obs.measurement_unit, obs.package_size, obs.package_unit) === latestKey,
+      buildComparableKey(
+        obs.measurement_unit,
+        obs.package_size,
+        obs.package_unit,
+        normalizeCurrencyCode(obs.currency),
+        getObservationBrand(obs, product.brand),
+        product.id,
+      ) === latestKey,
   );
 
   const previous = comparable.length > 1 ? comparable[1] : null;
-  const { absoluteDiff, percentageDiff, trend } = calculatePriceVariation(
-    latest.unit_price,
-    previous?.unit_price ?? null,
-  );
+  const { absoluteDiff, percentageDiff, trend } =
+    Number.isFinite(latest.unit_price) && latest.unit_price > 0
+      ? calculatePriceVariation(latest.unit_price, previous?.unit_price ?? null, {
+          currentCurrency: latestCurrency,
+          previousCurrency: previous ? normalizeCurrencyCode(previous.currency) : undefined,
+        })
+      : { absoluteDiff: null, percentageDiff: null, trend: 'initial' as PriceTrend };
 
-  let lowest = comparable[0];
-  let highest = comparable[0];
+  let lowest = comparable[0] ?? latest;
+  let highest = comparable[0] ?? latest;
   let sum = 0;
 
   for (const obs of comparable) {
@@ -111,12 +191,17 @@ export function buildProductPriceSummary(
     if (obs.unit_price > highest.unit_price) highest = obs;
   }
 
-  const currency: CurrencyCode = latest.currency || 'EUR';
-  const symbol = getCurrencySymbol(currency);
+  const symbol = getCurrencySymbol(latestCurrency);
+  const incomparableReasons = detectIncomparabilityReasons(rawObservations, product.brand);
 
   return {
     product,
+    isProductArchived: Boolean(options?.isProductArchived || product.deleted_at),
     observationCount: rawObservations.length,
+    comparableObservationCount: comparable.length,
+    hasIncomparableObservations:
+      comparable.length < rawObservations.length || incomparableReasons.length > 0,
+    incomparableReasons,
     latestObservation: latest,
     previousObservation: previous,
     currentPrice: latest.unit_price,
@@ -129,7 +214,7 @@ export function buildProductPriceSummary(
     highestPrice: highest.unit_price,
     highestStore: normalizeStoreName(highest.store_name),
     averagePrice: comparable.length > 0 ? sum / comparable.length : latest.unit_price,
-    currency,
+    currency: latestCurrency,
     normalizedLatest: computeNormalizedPrice(
       latest.unit_price,
       latest.measurement_unit,
@@ -142,16 +227,28 @@ export function buildProductPriceSummary(
 }
 
 /**
- * Groups observations by strict comparability key (unit + package size + package unit)
- * and computes per-supermarket comparison rows for each group.
+ * Groups observations by strict comparability key:
+ * product ID + currency + brand + measurement unit + package size + package unit.
+ * Never compares EUR against USD or different package sizes/brands inside the same ranking.
  */
 export function buildSupermarketComparisonGroups(
   observations: ProductPriceHistory[],
+  options?: { productBrandById?: Map<string, string> },
 ): ComparisonGroup[] {
   const groups = new Map<string, ProductPriceHistory[]>();
 
   for (const obs of observations) {
-    const key = buildComparableKey(obs.measurement_unit, obs.package_size, obs.package_unit);
+    const currency = normalizeCurrencyCode(obs.currency);
+    const fallbackBrand = options?.productBrandById?.get(obs.product_id) ?? '';
+    const brand = getObservationBrand(obs, fallbackBrand);
+    const key = buildComparableKey(
+      obs.measurement_unit,
+      obs.package_size,
+      obs.package_unit,
+      currency,
+      brand,
+      obs.product_id,
+    );
     const list = groups.get(key) ?? [];
     list.push(obs);
     groups.set(key, list);
@@ -161,10 +258,17 @@ export function buildSupermarketComparisonGroups(
 
   for (const [key, groupObs] of groups.entries()) {
     const sample = groupObs[0];
-    const symbol = getCurrencySymbol(sample.currency || 'EUR');
-    const byStore = new Map<string, ProductPriceHistory[]>();
+    const currency = normalizeCurrencyCode(sample.currency);
+    const fallbackBrand = options?.productBrandById?.get(sample.product_id) ?? '';
+    const brand = getObservationBrand(sample, fallbackBrand);
+    const symbol = getCurrencySymbol(currency);
 
-    for (const obs of groupObs) {
+    // Exclude zero/invalid prices from supermarket cheapest/most-expensive ranking
+    const validObs = groupObs.filter((o) => Number.isFinite(o.unit_price) && o.unit_price > 0);
+    const excludedZeroCount = groupObs.length - validObs.length;
+
+    const byStore = new Map<string, ProductPriceHistory[]>();
+    for (const obs of validObs) {
       const store = normalizeStoreName(obs.store_name);
       const list = byStore.get(store) ?? [];
       list.push(obs);
@@ -182,6 +286,7 @@ export function buildSupermarketComparisonGroups(
 
       rows.push({
         storeName,
+        currency,
         latestPrice: latest.unit_price,
         averagePrice: avg,
         lowestPrice: min,
@@ -201,14 +306,14 @@ export function buildSupermarketComparisonGroups(
       });
     }
 
-    // Sort by normalized price if available, otherwise latest unit price
     rows.sort((a, b) => {
       const av = a.normalizedPrice?.value ?? a.latestPrice;
       const bv = b.normalizedPrice?.value ?? b.latestPrice;
       return av - bv;
     });
 
-    if (rows.length > 0) {
+    // Only assign cheapest/most expensive when comparing at least 2 distinct stores with different prices
+    if (rows.length >= 2) {
       const minVal = rows[0].normalizedPrice?.value ?? rows[0].latestPrice;
       const maxVal =
         rows[rows.length - 1].normalizedPrice?.value ?? rows[rows.length - 1].latestPrice;
@@ -228,12 +333,18 @@ export function buildSupermarketComparisonGroups(
         sample.measurement_unit,
         sample.package_size,
         sample.package_unit,
+        currency,
+        brand,
       ),
+      productId: sample.product_id,
+      brand,
+      currency,
       unit: sample.measurement_unit,
       packageSize: sample.package_size,
       packageUnit: sample.package_unit,
       rows,
       observations: sortObservationsAscending(groupObs),
+      excludedZeroCount,
     });
   }
 

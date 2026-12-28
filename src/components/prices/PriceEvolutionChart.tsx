@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { formatCurrency, formatDate, formatShortDate } from '@/utils/format';
+import { getCurrencySymbol } from '@/utils/normalize';
 import type { CurrencyCode, ProductPriceHistory } from '@/types';
 
 interface PriceEvolutionChartProps {
@@ -58,6 +59,8 @@ export const PriceEvolutionChart: React.FC<PriceEvolutionChartProps> = ({
   const maxVal = Math.max(...prices, averagePrice);
   const pad = Math.max(0.15, (maxVal - minVal) * 0.18);
 
+  const symbol = getCurrencySymbol(currency);
+
   return (
     <div className="w-full h-[280px] sm:h-[320px]">
       <ResponsiveContainer width="100%" height="100%">
@@ -71,7 +74,7 @@ export const PriceEvolutionChart: React.FC<PriceEvolutionChartProps> = ({
           />
           <YAxis
             domain={[Math.max(0, minVal - pad), maxVal + pad]}
-            tickFormatter={(v: number) => `${v.toFixed(2)}€`}
+            tickFormatter={(v: number) => `${v.toFixed(2)}${symbol}`}
             tick={{ fontSize: 12, fill: '#697A72' }}
             tickLine={false}
             axisLine={false}

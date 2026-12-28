@@ -15,6 +15,7 @@ import {
   inspectLocalGuestData,
   migrateGuestDataToAccount,
   type GuestDataSummary,
+  type MigrationResult,
 } from '@/services/sync/migrationService';
 import { formatDateTime } from '@/utils/format';
 import { PWAInstallButton } from '@/components/common/PWAInstallButton';
@@ -49,6 +50,7 @@ export const SettingsPage: React.FC = () => {
 
   const [guestSummary, setGuestSummary] = useState<GuestDataSummary | null>(null);
   const [migrating, setMigrating] = useState(false);
+  const [lastMigrationResult, setLastMigrationResult] = useState<MigrationResult | null>(null);
 
   useEffect(() => {
     void inspectLocalGuestData().then(setGuestSummary);
@@ -93,12 +95,13 @@ export const SettingsPage: React.FC = () => {
     setMigrating(true);
     try {
       const res = await migrateGuestDataToAccount(userId);
+      setLastMigrationResult(res);
+      setGuestSummary(await inspectLocalGuestData());
       if (res.success) {
         notify(
-          `Migração concluída: ${res.migratedCount} registo(s) sincronizados com a sua conta. Cópia local preservada.`,
+          `Migração verificada: ${res.migratedCount} registo(s) confirmados na nuvem. Cópia local preservada.`,
           'success',
         );
-        setGuestSummary(await inspectLocalGuestData());
       } else {
         notify(res.error ?? 'Falha na migração.', 'error');
       }
@@ -334,8 +337,24 @@ export const SettingsPage: React.FC = () => {
                   className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#1B4332] hover:bg-[#2D6A4F] disabled:opacity-50 rounded-xl cursor-pointer"
                 >
                   <UploadCloud className="w-4 h-4" />
-                  <span>{migrating ? 'A migrar...' : 'Migrar Dados Locais para a Conta'}</span>
+                  <span>{migrating ? 'A migrar e verificar...' : 'Migrar Dados Locais para a Conta'}</span>
                 </button>
+              </div>
+            )}
+
+            {lastMigrationResult && (
+              <div className="p-3.5 rounded-xl bg-[#F5F8F6] dark:bg-[#192520] text-xs text-[#50615A] dark:text-[#A3B8AE] space-y-1">
+                <p className="font-medium text-[#14201B] dark:text-[#EDF3F0]">
+                  {lastMigrationResult.success
+                    ? `Migração verificada: ${lastMigrationResult.migratedCount} registo(s)`
+                    : `Migração incompleta (${lastMigrationResult.migratedCount} confirmados)`}
+                </p>
+                {lastMigrationResult.skippedCount > 0 && (
+                  <p>{lastMigrationResult.skippedCount} registo(s) inválidos ou órfãos ignorados com segurança.</p>
+                )}
+                {lastMigrationResult.resumable && (
+                  <p>Os registos não confirmados mantêm-se locais e podem ser retomados em segurança.</p>
+                )}
               </div>
             )}
           </div>
