@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1B4332"/>
+  <rect x="64" y="64" width="384" height="384" rx="80" fill="#235740" opacity="0.55"/>
+  <!-- Stylized shopping basket / smart check emblem -->
+  <path d="M168 214h176l-20 144c-2.5 18-17.8 31-36 31H224c-18.2 0-33.5-13-36-31l-20-144Z" stroke="#EDF3F0" stroke-width="26" stroke-linejoin="round"/>
+  <path d="M204 214v-28c0-28.7 23.3-52 52-52s52 23.3 52 52v28" stroke="#95D5B2" stroke-width="26" stroke-linecap="round"/>
+  <path d="M214 294l30 30 60-60" stroke="#95D5B2" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

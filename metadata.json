@@ -1,0 +1,6 @@
+{
+  "name": "Smart List",
+  "description": "Smart List — Your Smarter Shopping Companion. Aplicação de listas de compras e histórico de preços local-first com suporte offline e sincronização cloud.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
