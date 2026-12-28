@@ -5,6 +5,8 @@ import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { MobileNav } from './MobileNav';
 import { ToastContainer } from '@/components/common/ToastContainer';
+import { PWAUpdateBanner } from '@/components/common/PWAUpdateBanner';
+import { IOSInstallModal } from '@/components/common/IOSInstallModal';
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -15,7 +17,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onQuickCreateList 
   const { isOnline } = useApp();
 
   return (
-    <div className="min-h-screen flex bg-[#F7F8F7] dark:bg-[#0D1411] text-[#14201B] dark:text-[#EDF3F0]">
+    <div className="min-h-screen flex bg-[#F7F9F7] dark:bg-[#0D1411] text-[#14201B] dark:text-[#EDF3F0]">
       <Sidebar />
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -37,6 +39,8 @@ export const AppShell: React.FC<AppShellProps> = ({ children, onQuickCreateList 
       </div>
 
       <MobileNav />
+      <PWAUpdateBanner />
+      <IOSInstallModal />
       <ToastContainer />
     </div>
   );

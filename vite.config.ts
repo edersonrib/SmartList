@@ -11,20 +11,24 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        registerType: 'prompt',
+        injectRegister: false,
+        manifestFilename: 'manifest.webmanifest',
+        includeAssets: [],
         manifest: {
           id: '/',
           name: 'Smart List — Your Smarter Shopping Companion',
           short_name: 'Smart List',
-          description: 'Listas de compras offline e histórico inteligente de preços em euros.',
-          theme_color: '#1B4332',
-          background_color: '#F7F8F7',
-          display: 'standalone',
-          orientation: 'portrait-primary',
+          description:
+            'Organize your shopping lists, manage your budget and track product prices.',
           start_url: '/',
           scope: '/',
+          display: 'standalone',
+          orientation: 'portrait-primary',
+          theme_color: '#123C32',
+          background_color: '#F7F9F7',
           lang: 'pt-PT',
+          categories: ['shopping', 'lifestyle', 'utilities'],
           icons: [
             {
               src: '/pwa-192x192.png',
@@ -45,12 +49,57 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Nova Lista',
+              short_name: 'Nova Lista',
+              description: 'Criar uma nova lista de compras rapidamente',
+              url: '/?action=new-list',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
+              name: 'Listas de Compras',
+              short_name: 'Listas',
+              description: 'Abrir as suas listas de compras guardadas',
+              url: '/?route=lists',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+            {
+              name: 'Histórico de Preços',
+              short_name: 'Preços',
+              description: 'Consultar a evolução histórica e comparar lojas',
+              url: '/?route=prices',
+              icons: [{src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png'}],
+            },
+          ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webmanifest}'],
           cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: false,
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/rest\//,
+            /^\/auth\//,
+            /^\/storage\//,
+            /\.[a-zA-Z0-9]+$/,
+          ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
+            // Never cache Supabase Auth tokens, REST data, or private API responses
+            {
+              urlPattern: ({url}) =>
+                url.hostname.endsWith('.supabase.co') ||
+                url.hostname.endsWith('.supabase.in') ||
+                url.pathname.startsWith('/auth/v1') ||
+                url.pathname.startsWith('/rest/v1') ||
+                url.pathname.startsWith('/storage/v1') ||
+                url.pathname.startsWith('/api/'),
+              handler: 'NetworkOnly',
+            },
+            // Cache First for Google Fonts stylesheets & font files
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -79,11 +128,29 @@ export default defineConfig(() => {
                 },
               },
             },
+            // Stale-While-Revalidate for versioned/dynamic same-origin static assets
+            {
+              urlPattern: ({request, sameOrigin}) =>
+                sameOrigin &&
+                ['style', 'script', 'worker', 'image', 'font'].includes(request.destination),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'smart-list-static-assets',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
           ],
         },
         devOptions: {
           enabled: true,
           type: 'module',
+          navigateFallback: 'index.html',
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

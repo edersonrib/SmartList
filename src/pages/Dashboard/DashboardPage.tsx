@@ -14,6 +14,7 @@ import { formatCurrency, formatDate } from '@/utils/format';
 import { OverviewMetrics } from '@/components/dashboard/OverviewMetrics';
 import { RecentPriceMovers } from '@/components/dashboard/RecentPriceMovers';
 import { EmptyState } from '@/components/common/EmptyState';
+import { PWAInstallBanner } from '@/components/common/PWAInstallBanner';
 
 interface DashboardPageProps {
   onCreateList: () => void;
@@ -107,6 +108,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onCreateList }) =>
           </button>
         </div>
       </div>
+
+      <PWAInstallBanner />
 
       <OverviewMetrics
         activeListsCount={metrics.activeListsCount}

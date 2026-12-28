@@ -203,7 +203,7 @@ export const SettingsPage: React.FC = () => {
             </p>
           </div>
           <div className="sm:w-auto">
-            <PWAInstallButton compact />
+            <PWAInstallButton compact showInstalledStatus />
           </div>
         </div>
       </section>

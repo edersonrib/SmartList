@@ -17,7 +17,7 @@ export const TopBar: React.FC<TopBarProps> = ({ onQuickCreateList }) => {
       : current?.label ?? 'Smart List';
 
   return (
-    <header className="sticky top-0 z-30 h-[56px] bg-white/90 dark:bg-[#111A16]/90 backdrop-blur-md border-b border-[#E2E8E5] dark:border-[#1E2E27] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 min-h-[56px] pt-safe bg-white/90 dark:bg-[#111A16]/90 backdrop-blur-md border-b border-[#E2E8E5] dark:border-[#1E2E27] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         <span className="lg:hidden font-display text-base font-bold tracking-tight text-[#1B4332] dark:text-[#95D5B2] whitespace-nowrap shrink-0">
           Smart List
